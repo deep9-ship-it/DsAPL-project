@@ -4291,6 +4291,7 @@ local function buildMainUI()
 	local minPill = Instance.new("TextButton"); minPill.Size = u2(128, 40); minPill.Position = u2n(1, -140, 0.5, -20)
 	minPill.BackgroundColor3 = PAL.obsidian; minPill.Text = ""; minPill.AutoButtonColor = true; minPill.BorderSizePixel = 0; minPill.Visible = false; minPill.Active = true; minPill.Parent = gui
 	UI.corner(minPill, 20); local minStroke = UI.stroke(minPill, PAL.gold, 1.5)
+	local minGlow = Instance.new("Frame"); minGlow.Size = u2(140, 44); minGlow.Position = u2n(1, -70, 0, 22); minGlow.BackgroundColor3 = PAL.gold; minGlow.BackgroundTransparency = 0.7; minGlow.BorderSizePixel = 0; minGlow.ZIndex = 40; minGlow.Parent = minPill
 	local minDot = Instance.new("Frame"); minDot.Size = u2(8, 8); minDot.Position = u2(10, 16); minDot.BackgroundColor3 = PAL.emerald; minDot.BorderSizePixel = 0; minDot.Parent = minPill; UI.corner(minDot, 5)
 	local minTxt = UI.lbl(minPill, "APL OPEN", u2(100, 34), u2(22, 3), 10, PAL.gold); minTxt.TextWrapped = true
 
@@ -4301,20 +4302,34 @@ local function buildMainUI()
 		Runtime.pillPulse.level = level
 		if level == "CRITICAL" then
 			minDot.BackgroundColor3 = PAL.crimson; minStroke.Color = PAL.crimson
+			minGlow.BackgroundTransparency = 0.1
 			UI.tw(minDot, 0.3, { BackgroundTransparency = 0.3 }); task.wait(0.3)
 			UI.tw(minDot, 0.3, { BackgroundTransparency = 0 }); task.wait(0.3)
+			UI.tw(minGlow, 0.3, { BackgroundTransparency = 0.3 }); task.wait(0.3)
+			UI.tw(minGlow, 0.3, { BackgroundTransparency = 0.1 }); task.wait(0.3)
 		elseif level == "HIGH" then
 			minDot.BackgroundColor3 = PAL.amber; minStroke.Color = PAL.amber
+			minGlow.BackgroundTransparency = 0.2
 			UI.tw(minDot, 0.5, { BackgroundTransparency = 0.4 }); task.wait(0.5)
 			UI.tw(minDot, 0.5, { BackgroundTransparency = 0 }); task.wait(0.5)
+			UI.tw(minGlow, 0.5, { BackgroundTransparency = 0.2 }); task.wait(0.5)
+			UI.tw(minGlow, 0.5, { BackgroundTransparency = 0.2 }); task.wait(0.5)
 		elseif level == "MEDIUM" then
 			minDot.BackgroundColor3 = PAL.gold; minStroke.Color = PAL.gold
+			minGlow.BackgroundTransparency = 0.3
 			UI.tw(minDot, 0.8, { BackgroundTransparency = 0.5 }); task.wait(0.8)
 			UI.tw(minDot, 0.8, { BackgroundTransparency = 0 }); task.wait(0.8)
+			UI.tw(minGlow, 0.8, { BackgroundTransparency = 0.3 }); task.wait(0.8)
+			UI.tw(minGlow, 0.8, { BackgroundTransparency = 0.3 }); task.wait(0.8)
 		else -- NORMAL
 			minDot.BackgroundColor3 = PAL.emerald; minStroke.Color = PAL.gold
+			minGlow.BackgroundTransparency = 0.5
 			UI.tw(minDot, 0.7, { BackgroundTransparency = 0.65 }); task.wait(0.75)
 			UI.tw(minDot, 0.7, { BackgroundTransparency = 0 }); task.wait(0.75)
+			UI.tw(minGlow, 0.7, { BackgroundTransparency = 0.5 }); task.wait(0.75)
+			UI.tw(minGlow, 0.7, { BackgroundTransparency = 0.5 }); task.wait(0.75)
+	end
+	end
 		end
 	end
 
