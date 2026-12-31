@@ -2109,6 +2109,35 @@ local function buildDashboardTab(pg: Frame)
 		kpiCards[4].val.Text = string.format("Flip:%s | %.1fx", Util.fmtCompact(tot.flipNet or 0), feeEff); kpiCards[4].val.TextColor3 = (tot.flipNet or 0) >= 0 and PAL.emerald or PAL.crimson
 		kpiCards[4].sub.Text = string.format("Bag:%s | W:%d L:%d", Util.fmtCompact(tot.bagNet or 0), tot.wins, tot.losses)
 
+		-- KPI sparklines & heat dots
+		local kpiVals = {
+			os.clock() - Runtime.sessionStartedAt,
+			usable or 0,
+			Runtime.marketPulse.avgDemand or 0,
+			tot.flipNet or 0,
+		}
+		local kpiCols = { PAL.gold, PAL.cyan, PAL.emerald, PAL.gold }
+		for i = 1, 4 do
+			table.insert(kpiHistory[i], 1, kpiVals[i] or 0)
+			if #kpiHistory[i] > 8 then table.remove(kpiHistory[i]) end
+			local h = kpiHistory[i]
+			if #h >= 2 then
+				local mn, mx = h[1], h[1]
+				for _, v in ipairs(h) do if v < mn then mn = v end; if v > mx then mx = v end end
+				if mx > mn then
+					for j = 1, #h - 1 do
+						local x1 = 5 + (j - 1) * (kpiCards[i].w - 10) / (#h - 1)
+						local y1 = 46 - (1 - (h[j] - mn) / (mx - mn)) * 6
+						local x2 = 5 + j * (kpiCards[i].w - 10) / (#h - 1)
+						local y2 = 46 - (1 - (h[j + 1] - mn) / (mx - mn)) * 6
+						UI.setLine(kpiCards[i].sp[j], x1, y1, x2, y2, kpiCols[i], 1)
+					end
+				end
+				local lastV = h[1]; local pct = (mx > mn) and ((lastV - mn) / (mx - mn)) or 0.5
+				kpiCards[i].heat.BackgroundColor3 = pct > 0.7 and PAL.crimson or (pct > 0.4 and PAL.amber or PAL.emerald)
+			end
+		end
+
 		sentBuy.Size = u2n(math.clamp((Runtime.marketPulse.globalBuyPressure or 50) / 100, 0.05, 0.95), 0, 1, 0)
 		local bs = tot.byStrategy or {}
 		stratStrip.Text = string.format("MIN-1%%:%s | REACTIVE:%s | STEADY:%s | SNIPER:%s | PROBE:%s | BAG:%s",
@@ -4265,7 +4294,51 @@ local function buildMainUI()
 	local minDot = Instance.new("Frame"); minDot.Size = u2(8, 8); minDot.Position = u2(10, 16); minDot.BackgroundColor3 = PAL.emerald; minDot.BorderSizePixel = 0; minDot.Parent = minPill; UI.corner(minDot, 5)
 	local minTxt = UI.lbl(minPill, "APL OPEN", u2(100, 34), u2(22, 3), 10, PAL.gold); minTxt.TextWrapped = true
 
-	-- [ADAPTIVE FULL SCREEN]
+	-- Priority-based pill animation (TradingView-style status indicator)
+	Runtime.pillPulse = Runtime.pillPulse or { level = "NORMAL" }
+	local function pulsePill(level: string)
+		if Runtime.pillPulse.level == level then return end
+		Runtime.pillPulse.level = level
+		if level == "CRITICAL" then
+			minDot.BackgroundColor3 = PAL.crimson; minStroke.Color = PAL.crimson
+			UI.tw(minDot, 0.3, { BackgroundTransparency = 0.3 }); task.wait(0.3)
+			UI.tw(minDot, 0.3, { BackgroundTransparency = 0 }); task.wait(0.3)
+		elseif level == "HIGH" then
+			minDot.BackgroundColor3 = PAL.amber; minStroke.Color = PAL.amber
+			UI.tw(minDot, 0.5, { BackgroundTransparency = 0.4 }); task.wait(0.5)
+			UI.tw(minDot, 0.5, { BackgroundTransparency = 0 }); task.wait(0.5)
+		elseif level == "MEDIUM" then
+			minDot.BackgroundColor3 = PAL.gold; minStroke.Color = PAL.gold
+			UI.tw(minDot, 0.8, { BackgroundTransparency = 0.5 }); task.wait(0.8)
+			UI.tw(minDot, 0.8, { BackgroundTransparency = 0 }); task.wait(0.8)
+		else -- NORMAL
+			minDot.BackgroundColor3 = PAL.emerald; minStroke.Color = PAL.gold
+			UI.tw(minDot, 0.7, { BackgroundTransparency = 0.65 }); task.wait(0.75)
+			UI.tw(minDot, 0.7, { BackgroundTransparency = 0 }); task.wait(0.75)
+		end
+	end
+
+	task.spawn(function()
+		while isActive() do
+			local appCnt = 0; for _ in pairs(MemoryDB.pendingApprovals) do appCnt += 1 end
+			local level = appCnt > 3 and "CRITICAL" or appCnt > 0 and "HIGH" or (MemoryDB.config.enabled and "MEDIUM" or "NORMAL")
+			pulsePill(level)
+		end
+	end)
+
+	local header = Instance.new("Frame"); header.Size = u2n(1, 0, 0, 40); header.BackgroundColor3 = PAL.obsidian; header.BorderSizePixel = 0; header.Parent = win
+	UI.corner(header, 8); makeDraggable(win, header, nil)
+
+	local pulseDot = Instance.new("Frame"); pulseDot.Size = u2(8, 8); pulseDot.Position = u2(10, 10); pulseDot.BackgroundColor3 = PAL.emerald; pulseDot.BorderSizePixel = 0; pulseDot.Parent = header; UI.corner(pulseDot, 5)
+	task.spawn(function()
+		while isActive() do
+			local appCnt = 0; for _ in pairs(MemoryDB.pendingApprovals) do appCnt += 1 end
+			local hCol = appCnt > 3 and PAL.crimson or appCnt > 0 and PAL.amber or PAL.emerald
+			pulseDot.BackgroundColor3 = hCol
+			UI.tw(pulseDot, 0.7, { BackgroundTransparency = 0.65 }); UI.tw(minDot, 0.7, { BackgroundTransparency = 0.65 }); task.wait(0.75)
+			UI.tw(pulseDot, 0.7, { BackgroundTransparency = 0 }); UI.tw(minDot, 0.7, { BackgroundTransparency = 0 }); task.wait(0.75)
+		end
+	end)
 	local function addScale(obj: GuiObject): UIScale
 		local u = Instance.new("UIScale"); u.Parent = obj; return u
 	end
