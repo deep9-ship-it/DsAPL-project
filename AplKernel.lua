@@ -96,43 +96,81 @@ local REQ_FUNC = request or http_request or (http and http.request) or (syn and 
 local hasWrite, hasRead, hasIsFile = (type(writefile) == "function"), (type(readfile) == "function"), (type(isfile) == "function")
 
 local function loadRemoteAlgo(): (any, string)
+	-- Validate URL
 	if type(ALGO_URL) ~= "string" or ALGO_URL == "" or ALGO_URL:find("YOUR_USER", 1, true) then
 		return nil, "FAILED (Set ALGO_URL)"
 	end
 	local sep = ALGO_URL:find("?", 1, true) and "&cb=" or "?cb="
 	local fetchUrl = ALGO_URL .. sep .. tostring(os.time())
+
 	local rawBody = nil
+
+	-- Try 1: REQ_FUNC (request / http_request / syn.request)
 	if type(REQ_FUNC) == "function" then
 		local okR, res = pcall(REQ_FUNC, { Url = fetchUrl, Method = "GET" })
-		if okR and type(res) == "table" and (res.StatusCode == 200 or res.Success == true) and type(res.Body) == "string" and #res.Body > 0 then
-			rawBody = res.Body
+		if okR and type(res) == "table" then
+			local statusOk = (res.StatusCode == 200) or (res.Success == true)
+			if statusOk and type(res.Body) == "string" and #res.Body > 0 then
+				rawBody = res.Body
+			end
 		end
 	end
+
+	-- Try 2: game:HttpGet fallback (fully guarded)
 	if not rawBody then
-		local okG, resG = pcall(function() return game:HttpGet(fetchUrl) end)
-		if okG and type(resG) == "string" and #resG > 0 then rawBody = resG end
-	end
-	if type(rawBody) ~= "string" or #rawBody < 500 or not loadstring then
-		if hasRead and hasIsFile and isfile("TradingAlgorithm.luau") then
-			local okF, loc = pcall(readfile, "TradingAlgorithm.luau")
-			if okF and type(loc) == "string" and #loc > 500 then rawBody = loc end
+		if type(game) == "table" and type(game.HttpGet) == "function" then
+			local okG, resG = pcall(game.HttpGet, game, fetchUrl)
+			if okG and type(resG) == "string" and #resG > 0 then
+				rawBody = resG
+			end
 		end
 	end
-	if type(rawBody) ~= "string" or #rawBody < 500 or not loadstring then return nil, "FAILED (Fetch/loadstring error)" end
-	local fn, synErr = loadstring(rawBody)
-	if type(fn) ~= "function" then return nil, "Compile error: " .. tostring(synErr) end
-	local ok, mod = pcall(fn)
-	if ok and type(mod) == "table" and type(mod.AnalyzeMarketCell) == "function" and type(mod.BuildChartSeriesAndClusters) == "function" then
-		return mod, "HTTP v" .. tostring(mod.VERSION or "12")
+
+	-- Try 3: Local file fallback
+	if not rawBody and hasRead and hasIsFile and isfile("TradingAlgorithm.luau") then
+		local okF, loc = pcall(readfile, "TradingAlgorithm.luau")
+		if okF and type(loc) == "string" and #loc > 500 then
+			rawBody = loc
+		end
 	end
-	return nil, "Invalid TradingAlgorithm module (v12+ required)"
+
+	-- Validate we have source
+	if type(rawBody) ~= "string" or #rawBody < 500 then
+		return nil, "FAILED (No source retrieved)"
+	end
+
+	-- Validate loadstring exists and is a function
+	if type(loadstring) ~= "function" then
+		return nil, "FAILED (loadstring not available in this executor)"
+	end
+
+	-- Compile with a chunk name for better stack traces
+	local chunkName = "TradingAlgorithm_" .. tostring(os.time()):sub(-6)
+	local fn, synErr = loadstring(rawBody, chunkName)
+	if type(fn) ~= "function" then
+		return nil, "Compile error: " .. tostring(synErr or "unknown")
+	end
+
+	-- Execute safely inside pcall
+	local ok, modOrErr = pcall(fn)
+	if not ok then
+		return nil, "Runtime error: " .. tostring(modOrErr or "unknown")
+	end
+
+	-- Validate module interface (v12+ required)
+	if type(modOrErr) ~= "table" then
+		return nil, "Invalid module (not a table)"
+	end
+	if type(modOrErr.AnalyzeMarketCell) ~= "function" then
+		return nil, "Invalid module (missing AnalyzeMarketCell)"
+	end
+	if type(modOrErr.BuildChartSeriesAndClusters) ~= "function" then
+		return nil, "Invalid module (missing BuildChartSeriesAndClusters)"
+	end
+
+	return modOrErr, "HTTP v" .. tostring(modOrErr.VERSION or "12")
 end
 
-local Algo, algoLoadSource = loadRemoteAlgo()
-if not Algo then
-	warn("[APL Kernel] HTTP Algo Load Failed: " .. tostring(algoLoadSource) .. " | URL=" .. tostring(ALGO_URL))
-	return
-end
 
 -- ============================================================================
 -- 3 Separate Timestamped JSON Databases (Schema v4 + 7-Day Pruner)
@@ -6262,7 +6300,17 @@ task.spawn(function()
 		pcall(flushAllJson, true) -- save costs and settings first
 		local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
 		if queue and isfile and isfile("APL_ExchangeKernel.luau") then
-			pcall(queue, 'loadstring(readfile("APL_ExchangeKernel.luau"))()')
+			if queue and hasRead and hasIsFile and isfile("APL_ExchangeKernel.luau") then
+			local okR, kernelSrc = pcall(readfile, "APL_ExchangeKernel.luau")
+			if okR and type(kernelSrc) == "string" and #kernelSrc > 0 and type(loadstring) == "function" then
+				local fn, err = loadstring(kernelSrc, "APL_ExchangeKernel_Resume")
+				if type(fn) == "function" then
+					pcall(queue, function() fn() end)
+				else
+					warn("[APL Kernel] Resume compile failed: " .. tostring(err or "unknown"))
+				end
+			end
+		end
 		end
 		for try = 1, 30 do
 			if not isActive() or MemoryDB.config.autoReconnect == false then break end
